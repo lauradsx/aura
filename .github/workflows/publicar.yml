@@ -1,0 +1,46 @@
+# aura. — publicação automática no GitHub Pages
+# Roda sozinho quando os pacotes da pasta "publicar" são enviados ao repositório.
+# Usa só a permissão temporária do próprio GitHub Actions: nenhuma senha ou token pessoal.
+# Para voltar a uma versão anterior: aba Actions › "Publicar o Aura" › execução antiga › Re-run all jobs.
+name: Publicar o Aura
+
+on:
+  push:
+    branches: [main]
+    paths: ['publicar/**', '.github/workflows/publicar.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  montar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extrair os pacotes do Aura
+        run: |
+          mkdir -p _site
+          for z in publicar/*.zip; do unzip -o -q "$z" -d _site; done
+          test -f _site/index.html && test -f _site/tv.html
+          touch _site/.nojekyll
+          echo "Arquivos publicados: $(find _site -type f | wc -l)"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  publicar:
+    needs: montar
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
