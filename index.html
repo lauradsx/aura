@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>aura. · testes do Chromecast</title>
+<meta name="theme-color" content="#F8F7F2">
+<link rel="apple-touch-icon" href="icone.png">
+<style>
+  @font-face { font-family: "DM Sans"; src: url("fonts/DMSans-Variable.ttf") format("truetype"); font-weight: 100 1000; font-display: swap; }
+  body { margin: 0; background: #F8F7F2; color: #454B52; font-family: "DM Sans", system-ui, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 34px; letter-spacing: -.03em; margin: 0 0 6px; font-weight: 600; } h1 span { color: #C5DDED; }
+  p { line-height: 1.5; color: #5E656C; }
+  .card { background: #fff; border-radius: 20px; padding: 16px 18px; margin: 12px 0; box-shadow: 0 1px 2px rgba(69,75,82,.06), 0 4px 16px rgba(69,75,82,.06); }
+  .card b { display: block; font-size: 17px; }
+  .url { display: block; margin-top: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 14px; background: #E5E6E8; border-radius: 10px; padding: 10px 12px; word-break: break-all; user-select: all; -webkit-user-select: all; }
+  button { margin-top: 10px; font: inherit; border: 0; border-radius: 999px; padding: 10px 18px; background: #454B52; color: #F8F7F2; min-height: 44px; }
+  ol { padding-left: 1.2em; line-height: 1.55; }
+</style>
+</head>
+<body>
+<main>
+  <h1>aura<span>.</span> testes</h1>
+  <p>Versão de teste hospedada em HTTPS, para conferir o Chromecast sem o notebook. Copie um endereço, cole no URLCast e transmita.</p>
+  <div id="list"></div>
+  <ol>
+    <li>No URLCast, cole o endereço do teste e toque no botão de transmitir.</li>
+    <li>Confira na TV: “JavaScript: executando”, relógio andando e “Som: tocando”.</li>
+    <li>Feche o URLCast, bloqueie o iPhone e deixe o notebook desligado.</li>
+    <li>Volte depois do tempo do teste: o som deve ter diminuído no último minuto e parado; a tela mostra “terminou às…”.</li>
+  </ol>
+  <p>Nada é enviado a lugar nenhum. O registro do teste fica só no Chromecast.</p>
+</main>
+<script>
+  var base = location.href.replace(/[#?].*$/, '').replace(/index\.html$/, '').replace(/\/?$/, '/');
+  var tests = [
+    ['Teste rápido · 3 minutos', 'teste-chromecast.html#min=3'],
+    ['Teste com tela escura · 5 minutos', 'teste-chromecast.html#min=5&escuro'],
+    ['Som de ondas do mar · 10 minutos', 'teste-chromecast.html#min=10&som=mar'],
+    ['Teste longo · 30 minutos', 'teste-chromecast.html#min=30']
+  ];
+  document.getElementById('list').innerHTML = tests.map(function (t, i) {
+    return '<div class="card"><b>' + t[0] + '</b><span class="url" id="u' + i + '">' + base + t[1] + '</span><button onclick="copiar(' + i + ')">Copiar endereço</button></div>';
+  }).join('');
+  function copiar(i) {
+    var t = document.getElementById('u' + i).textContent;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { alerta(i, 'Copiado'); }, function () { alerta(i, 'Toque e segure o endereço para copiar'); });
+  }
+  function alerta(i, m) { var b = document.querySelectorAll('button')[i]; var o = b.textContent; b.textContent = m; setTimeout(function () { b.textContent = o; }, 1800); }
+</script>
+</body>
+</html>
