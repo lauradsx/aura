@@ -1,0 +1,108 @@
+# Aura 2 — Fire TV: gera o APK assinado a partir de aura2/aura2-fonte.zip.
+#
+# Isolamento do Aura 1.0: este arquivo existe SÓ no ramo "aura2-firetv". O site do Aura 1.0 (GitHub Pages)
+# é publicado a partir do ramo principal, que não recebe nenhum arquivo do 2.0. Por isso este robô não altera,
+# não republica e não interrompe o Aura 1.0, e o robô do 1.0 (se houver) não roda aqui.
+#
+# Não publica nada: o APK fica para download na aba Actions (30 dias), visível só para quem tem acesso ao repositório.
+# Ferramentas gratuitas do próprio GitHub.
+name: Aura 2 — gerar APK do Fire TV
+
+on:
+  push:
+    branches: [aura2-firetv]
+    paths:
+      - 'aura2/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aura2-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    if: github.ref == 'refs/heads/aura2-firetv'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Preparar o código do Aura 2
+        run: |
+          test -f aura2/aura2-fonte.zip || { echo "::error::Arquivo aura2/aura2-fonte.zip não encontrado no ramo aura2-firetv."; exit 1; }
+          unzip -q aura2/aura2-fonte.zip -d build-aura2
+          cat build-aura2/VERSAO.txt
+          V=$(sed -n "s/^def VERSAO_NOME = '\([^']*\)'.*/\1/p" build-aura2/android/app/build.gradle)
+          test -n "$V" || { echo "::error::Versão não encontrada em build.gradle."; exit 1; }
+          echo "VERSAO=$V" >> "$GITHUB_ENV"
+
+      - name: Chave de assinatura (segredo do repositório, nunca no código)
+        env:
+          ASSINATURA: ${{ secrets.AURA2_ASSINATURA }}
+        run: |
+          if [ -z "$ASSINATURA" ]; then
+            echo "::error::Falta o segredo AURA2_ASSINATURA (Settings › Secrets and variables › Actions)."
+            exit 1
+          fi
+          senha="${ASSINATURA%%:*}"
+          echo "::add-mask::$senha"
+          export SENHA_KS="$senha"
+          printf '%s' "${ASSINATURA#*:}" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/origem.p12"
+          # Chaves geradas no Windows trazem outro apelido interno: copia para um arquivo com o apelido "aura".
+          origem=$(keytool -list -keystore "$RUNNER_TEMP/origem.p12" -storetype pkcs12 -storepass:env SENHA_KS 2>/dev/null | sed -n 's/^\([^,]*\), .*PrivateKeyEntry.*/\1/p' | head -1)
+          test -n "$origem" || { echo "::error::Não foi possível abrir a chave. Confira a senha e o conteúdo do segredo AURA2_ASSINATURA."; rm -f "$RUNNER_TEMP/origem.p12"; exit 1; }
+          if [ "$origem" = "aura" ]; then mv "$RUNNER_TEMP/origem.p12" "$RUNNER_TEMP/aura.p12"; else
+            keytool -importkeystore -noprompt -srckeystore "$RUNNER_TEMP/origem.p12" -srcstoretype pkcs12 -srcstorepass:env SENHA_KS -srcalias "$origem" \
+              -destkeystore "$RUNNER_TEMP/aura.p12" -deststoretype pkcs12 -deststorepass:env SENHA_KS -destkeypass:env SENHA_KS -destalias aura >/dev/null
+            rm -f "$RUNNER_TEMP/origem.p12"
+          fi
+          echo "AURA_KEYSTORE=$RUNNER_TEMP/aura.p12" >> "$GITHUB_ENV"
+          echo "AURA_KEYSTORE_SENHA=$senha" >> "$GITHUB_ENV"
+
+      - name: Gerar APK
+        working-directory: build-aura2/android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Conferir assinatura (mesma chave em todas as versões)
+        env:
+          # Impressão digital pública do certificado (não é segredo). Fica em Settings › Secrets and variables › Actions › Variables.
+          ESPERADA: ${{ vars.AURA2_CERT_SHA256 }}
+        run: |
+          esperada=$(printf '%s' "$ESPERADA" | tr -d ': \r\n' | tr 'A-F' 'a-f')
+          [ ${#esperada} -eq 64 ] || { echo "::error::Falta a variável AURA2_CERT_SHA256 (64 caracteres) em Settings › Secrets and variables › Actions › Variables."; exit 1; }
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          APK=build-aura2/android/app/build/outputs/apk/release/app-release.apk
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | grep -v "^WARNING" | tee assinatura.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" assinatura.txt
+          grep -qi "certificate SHA-256 digest: $esperada" assinatura.txt || { echo "::error::A chave usada não é a registrada em AURA2_CERT_SHA256."; exit 1; }
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|leanback|launchable" | tee informacoes.txt
+
+      - name: Nome final e verificação de integridade
+        run: |
+          mkdir -p saida
+          cp build-aura2/android/app/build/outputs/apk/release/app-release.apk "saida/Aura-$VERSAO.apk"
+          (cd saida && sha256sum "Aura-$VERSAO.apk" > "Aura-$VERSAO.apk.sha256.txt")
+          cp informacoes.txt saida/
+          cat saida/*.sha256.txt
+
+      - name: Apagar a chave do computador temporário
+        if: always()
+        run: rm -f "$RUNNER_TEMP/aura.p12" "$RUNNER_TEMP/origem.p12"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aura-APK-Fire-TV-${{ env.VERSAO }}
+          path: saida/
+          retention-days: 30
